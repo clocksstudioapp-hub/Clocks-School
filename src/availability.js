@@ -8,7 +8,8 @@ import { toK, aM, gS } from './timeUtils.js'
 // - break del salón
 // - citas y bloqueos puntuales
 // - ausencias del barbero (time_off): todo el día o por franja
-export const getSlotsForDay = (date, stylistId, schedules, appointments, blockedSlots, svcDuration, salonSchedule=[], slotMinutes=30, timeOff=[], closures=[], overrides=[], stylistShift=null) => {
+// - tope de citas por tarde para toda la escuela (maxTarde): llena la tarde, no se ofrecen sus horas
+export const getSlotsForDay = (date, stylistId, schedules, appointments, blockedSlots, svcDuration, salonSchedule=[], slotMinutes=30, timeOff=[], closures=[], overrides=[], stylistShift=null, maxTarde=null) => {
   const dow = date.getDay()
   const dk = toK(date)
 
@@ -44,6 +45,12 @@ export const getSlotsForDay = (date, stylistId, schedules, appointments, blocked
   if(sched?.break_start && sched?.break_end) breaks.push([sched.break_start.slice(0,5), sched.break_end.slice(0,5)])
 
   const allSlots = gS(dayOpen, dayClose, slotMinutes)
+
+  // Tarde: desde el fin del descanso del salón, o desde las 14:00 si ese día no hay descanso.
+  // Cuenta las citas de TODOS los alumnos que empiezan por la tarde.
+  const tardeDesde = salSched?.break_end ? salSched.break_end.slice(0,5) : '14:00'
+  const tardeLlena = maxTarde != null &&
+    appointments.filter(a => a.appointment_date === dk && a.appointment_time.slice(0,5) >= tardeDesde).length >= maxTarde
   const taken = new Set()
 
   appointments
@@ -66,6 +73,7 @@ export const getSlotsForDay = (date, stylistId, schedules, appointments, blocked
   return allSlots.filter(s => {
     const end = aM(s, svcDuration)
     if(end > dayClose) return false
+    if(tardeLlena && s >= tardeDesde) return false
     // Excluir slots que solapen con algún break
     if(breaks.some(([bs,be]) => s < be && end > bs)) return false
     let c = s
