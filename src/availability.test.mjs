@@ -141,35 +141,24 @@ test('sin descanso en el salón, el turno no puede partir el día', () => {
   assert.deepEqual(slots, ['09:00','09:30','10:00','10:30','11:00','11:30','12:00','12:30'])
 })
 
-// ── Tope de citas por tarde (toda la escuela) ──────────────────
+// ── Bloqueo de toda la escuela (stylist_id null) ──────────────
 const jueves = new Date(2026, 10, 12) // dow=4
 const salonJ = [{ day_of_week: 4, active: true, open_time: '10:00', close_time: '20:00', break_start: '14:00', break_end: '16:00' }]
-const citasTarde = n => Array.from({ length: n }, (_, i) => ({ appointment_date: '2026-11-12', stylist_id: 100 + i, appointment_time: '16:00', end_time: '16:30' }))
 
-test('tarde con 30 citas de otros alumnos => sin horas de tarde, mañana intacta', () => {
-  const slots = getSlotsForDay(jueves, 1, [], citasTarde(30), [], 30, salonJ, 30, [], [], [], null, 30)
+test('bloqueo de escuela todo el día => sin horas para nadie', () => {
+  const blk = [{ blocked_date: '2026-11-12', stylist_id: null, start_time: '00:00', end_time: '23:59' }]
+  assert.deepEqual(getSlotsForDay(jueves, 1, [], [], blk, 30, salonJ, 30), [])
+  assert.deepEqual(getSlotsForDay(jueves, 2, [], [], blk, 30, salonJ, 30), [])
+})
+
+test('bloqueo de escuela solo de tarde => mañana intacta', () => {
+  const blk = [{ blocked_date: '2026-11-12', stylist_id: null, start_time: '16:00', end_time: '20:00' }]
+  const slots = getSlotsForDay(jueves, 1, [], [], blk, 30, salonJ, 30)
   assert.ok(slots.includes('10:00'))
   assert.ok(!slots.some(s => s >= '16:00'))
 })
 
-test('tarde con 29 citas => aún se ofrecen horas de tarde', () => {
-  const slots = getSlotsForDay(jueves, 1, [], citasTarde(29), [], 30, salonJ, 30, [], [], [], null, 30)
-  assert.ok(slots.includes('16:00'))
-})
-
-test('citas de mañana no cuentan para el tope de tarde', () => {
-  const man = citasTarde(30).map(a => ({ ...a, appointment_time: '10:00', end_time: '10:30' }))
-  const slots = getSlotsForDay(jueves, 1, [], man, [], 30, salonJ, 30, [], [], [], null, 30)
-  assert.ok(slots.includes('16:00'))
-})
-
-test('día sin descanso (lunes 16-20): tarde llena => sin horas', () => {
-  const lunes = [{ day_of_week: 1, active: true, open_time: '16:00', close_time: '20:00', break_start: null, break_end: null }]
-  const appts = citasTarde(30).map(a => ({ ...a, appointment_date: '2026-07-13' }))
-  assert.deepEqual(getSlotsForDay(monday, 1, [], appts, [], 30, lunes, 30, [], [], [], null, 30), [])
-})
-
-test('sin maxTarde no hay tope (compatibilidad)', () => {
-  const slots = getSlotsForDay(jueves, 1, [], citasTarde(40), [], 30, salonJ, 30)
-  assert.ok(slots.includes('16:30'))
+test('sin tope automático: 40 citas de tarde no cierran la tarde', () => {
+  const citas = Array.from({ length: 40 }, (_, i) => ({ appointment_date: '2026-11-12', stylist_id: 100 + i, appointment_time: '16:00', end_time: '16:30' }))
+  assert.ok(getSlotsForDay(jueves, 1, [], citas, [], 30, salonJ, 30).includes('16:30'))
 })
