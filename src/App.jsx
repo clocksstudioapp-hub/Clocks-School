@@ -1394,7 +1394,7 @@ function Admin({user,onBack,onDataChanged,salonConfig,onSalonConfigChanged,barbe
   const [st,setSt]=useState([]),[sv,setSv]=useState([]),[ld,setLd]=useState(true)
   const [cM,setCM]=useState(new Date().getMonth()),[cY,setCY]=useState(new Date().getFullYear())
   const [showBlock,setShowBlock]=useState(false),[bS,setBS]=useState(null)
-  const [bD,setBD]=useState(toK(new Date())),[bSt,setBSt]=useState('09:00'),[bE,setBE]=useState('10:00'),[bR,setBR]=useState('')
+  const [bD,setBD]=useState(toK(new Date())),[bSt,setBSt]=useState('09:00'),[bE,setBE]=useState('10:00'),[bR,setBR]=useState(''),[todoDia,setTodoDia]=useState(true)
   const [editSvc,setEditSvc]=useState(null),[editSty,setEditSty]=useState(null)
   const [delConfirm,setDelConfirm]=useState(null),[cancelConfirm,setCancelConfirm]=useState(null)
   const [showSalonConfig,setShowSalonConfig]=useState(false)
@@ -1411,7 +1411,7 @@ function Admin({user,onBack,onDataChanged,salonConfig,onSalonConfigChanged,barbe
   }
 
   const filteredAp = myStylistId ? ap.filter(a=>a.stylist_id===myStylistId) : ap
-  const filteredBl = myStylistId ? bl.filter(b=>b.stylist_id===myStylistId) : bl
+  const filteredBl = myStylistId ? bl.filter(b=>b.stylist_id===myStylistId||b.stylist_id==null) : bl
   const myStylist = st.find(s=>s.id===myStylistId)
 
   const loadAllBlocks=useCallback(async()=>{
@@ -1464,8 +1464,10 @@ function Admin({user,onBack,onDataChanged,salonConfig,onSalonConfigChanged,barbe
 
   const doCancelAppt=async id=>{await supabase.from('appointments').update({status:'cancelled',cancelled_by:'admin'}).eq('id',id);setCancelConfirm(null);loadDay(sd)}
   const addBlock=async()=>{
-    const styId=isBarberMode?barberStylistId:bS
-    await supabase.from('blocked_slots').insert({stylist_id:styId,blocked_date:bD,start_time:bSt,end_time:bE,reason:bR||'Bloqueado',created_by:user.id})
+    // 'escuela' = toda la escuela (stylist_id null): cierra las reservas de todos los alumnos
+    const esc=!isBarberMode&&bS==='escuela',dia=esc&&todoDia
+    const styId=isBarberMode?barberStylistId:(esc?null:bS)
+    await supabase.from('blocked_slots').insert({stylist_id:styId,blocked_date:bD,start_time:dia?'00:00':bSt,end_time:dia?'23:59':bE,reason:bR||(esc?'Reservas cerradas':'Bloqueado'),created_by:user.id})
     setShowBlock(false);setBR('');loadDay(sd);if(isBarberMode)loadAllBlocks()
   }
   const rmBlock=async id=>{await supabase.from('blocked_slots').delete().eq('id',id);loadDay(sd);if(isBarberMode)loadAllBlocks()}
@@ -1584,16 +1586,19 @@ function Admin({user,onBack,onDataChanged,salonConfig,onSalonConfigChanged,barbe
           </div>
         </div>
 
-        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12,flexWrap:'wrap',gap:8}}>
           <div>
             <h3 style={{fontSize:16,fontWeight:700,color:'var(--text)'}}>{fDF(sd)}</h3>
             <p style={{fontSize:12,color:'var(--text3)',marginTop:2}}>{myStylist?`${cf} cita${cf!==1?'s':''} · ${myStylist.name}`:`${cf} cita${cf!==1?'s':''} confirmada${cf!==1?'s':''}`}</p>
           </div>
-          <Bt small variant="secondary" onClick={()=>{setBD(toK(sd));setShowBlock(true)}}>🚫 Bloquear</Bt>
+          <div style={{display:'flex',gap:6}}>
+            {!isBarberMode&&<Bt small variant="secondary" onClick={()=>{setBD(toK(sd));setBS('escuela');setTodoDia(true);setBR('Reservas cerradas');setShowBlock(true)}}>🔒 Cerrar día</Bt>}
+            <Bt small variant="secondary" onClick={()=>{setBD(toK(sd));if(bS==='escuela')setBS(st[0]?.id??null);setBR('');setShowBlock(true)}}>🚫 Bloquear</Bt>
+          </div>
         </div>
 
         {filteredBl.map(b=><div key={b.id} style={{display:'flex',alignItems:'center',gap:12,padding:'12px 14px',background:'var(--red-bg)',border:'1px solid rgba(239,68,68,0.12)',borderRadius:12,marginBottom:8}}>
-          <span style={{fontSize:13,fontWeight:700,color:'var(--red)',minWidth:44}}>{b.start_time?.slice(0,5)}</span>
+          <span style={{fontSize:13,fontWeight:700,color:'var(--red)',minWidth:44}}>{b.start_time?.slice(0,5)==='00:00'&&b.end_time?.slice(0,5)==='23:59'?'Día':b.start_time?.slice(0,5)}</span>
           <div style={{flex:1}}><div style={{fontSize:13,fontWeight:600,color:'var(--red)'}}>{b.reason}</div><div style={{fontSize:11,color:'var(--text3)'}}>{b.stylist_id==null?'Toda la escuela':b.stylists?.name}</div></div>
           <button onClick={()=>rmBlock(b.id)} style={{fontSize:11,color:'var(--red)',background:'none',border:'1px solid rgba(239,68,68,0.2)',borderRadius:8,padding:'4px 10px',cursor:'pointer',fontFamily:'inherit',fontWeight:600}}>Quitar</button>
         </div>)}
@@ -1629,17 +1634,20 @@ function Admin({user,onBack,onDataChanged,salonConfig,onSalonConfigChanged,barbe
         </Modal>}
 
         {showBlock&&<Modal>
-          <h3 style={{fontSize:18,fontWeight:800,marginBottom:18,color:'var(--text)'}}>Bloquear horario</h3>
+          <h3 style={{fontSize:18,fontWeight:800,marginBottom:18,color:'var(--text)'}}>{!isBarberMode&&bS==='escuela'?'Cerrar reservas':'Bloquear horario'}</h3>
           {isBarberMode
             ?<div style={{marginBottom:13,padding:'9px 12px',background:'var(--purple-bg)',borderRadius:9,fontSize:13,fontWeight:600,color:'var(--purple)'}}>{myStylist?.name}</div>
-            :<Sl label="Profesional" value={bS} onChange={e=>setBS(Number(e.target.value))}>
+            :<Sl label="Profesional" value={bS} onChange={e=>setBS(e.target.value==='escuela'?'escuela':Number(e.target.value))}>
+              <option value="escuela">🏫 Toda la escuela (nadie puede reservar)</option>
               {st.filter(s=>s.active).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
             </Sl>}
           <In label="Fecha" type="date" value={bD} onChange={e=>setBD(e.target.value)}/>
-          <div style={{display:'flex',gap:10}}>
+          {!isBarberMode&&bS==='escuela'&&<label style={{display:'flex',alignItems:'center',gap:8,marginBottom:13,fontSize:14,fontWeight:600,color:'var(--text)',cursor:'pointer'}}><input type="checkbox" checked={todoDia} onChange={e=>setTodoDia(e.target.checked)}/>Todo el día</label>}
+          {!(!isBarberMode&&bS==='escuela'&&todoDia)&&<div style={{display:'flex',gap:10}}>
             <div style={{flex:1}}><Sl label="Desde" value={bSt} onChange={e=>setBSt(e.target.value)}>{gS('06:00','23:30').map(h=><option key={h} value={h}>{h}</option>)}</Sl></div>
             <div style={{flex:1}}><Sl label="Hasta" value={bE} onChange={e=>setBE(e.target.value)}>{gS('06:30','24:00').map(h=><option key={h} value={h}>{h}</option>)}</Sl></div>
-          </div>
+          </div>}
+          {!isBarberMode&&bS==='escuela'&&<div style={{marginBottom:13,fontSize:12,color:'var(--text3)'}}>Las citas ya hechas se mantienen; la app deja de ofrecer horas{todoDia?' ese día':' en esa franja'}. Tú puedes seguir añadiendo citas.</div>}
           <In label="Motivo" value={bR} onChange={e=>setBR(e.target.value)} placeholder="Ej: Vacaciones, baja..."/>
           <div style={{display:'flex',gap:10,marginTop:8}}>
             <Bt variant="secondary" onClick={()=>setShowBlock(false)} style={{flex:1}}>Cancelar</Bt>
@@ -1718,7 +1726,7 @@ function Admin({user,onBack,onDataChanged,salonConfig,onSalonConfigChanged,barbe
         </div>
         {allBl.length===0&&<Em icon="✅" text="No tienes bloqueos activos"/>}
         {allBl.map(b=><div key={b.id} style={{display:'flex',alignItems:'center',gap:12,padding:'12px 14px',background:'var(--red-bg)',border:'1px solid rgba(239,68,68,0.12)',borderRadius:12,marginBottom:8}}>
-          <span style={{fontSize:13,fontWeight:700,color:'var(--red)',minWidth:44}}>{b.start_time?.slice(0,5)}</span>
+          <span style={{fontSize:13,fontWeight:700,color:'var(--red)',minWidth:44}}>{b.start_time?.slice(0,5)==='00:00'&&b.end_time?.slice(0,5)==='23:59'?'Día':b.start_time?.slice(0,5)}</span>
           <div style={{flex:1}}>
             <div style={{fontSize:13,fontWeight:600,color:'var(--red)'}}>{b.reason}</div>
             <div style={{fontSize:11,color:'var(--text3)'}}>{new Date(b.blocked_date+'T12:00').toLocaleDateString('es-ES',{weekday:'short',day:'numeric',month:'short'})} · {b.start_time?.slice(0,5)}–{b.end_time?.slice(0,5)}</div>
