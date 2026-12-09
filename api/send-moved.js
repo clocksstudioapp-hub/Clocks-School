@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import nodemailer from 'nodemailer'
+import { plantillaMovida, reservarMovida, liberarEnvio } from './_correo.js'
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -59,7 +60,7 @@ export default async function handler(req, res) {
   try {
     const { data: appt, error: apptErr } = await supabase
       .from('appointments')
-      .select('user_id,appointment_date,appointment_time,services(name),stylists(name)')
+      .select('user_id,stylist_id,appointment_date,appointment_time,services(name),stylists(name)')
       .eq('id', appointmentId)
       .single()
 
@@ -75,6 +76,12 @@ export default async function handler(req, res) {
     if (userErr || !email) {
       return res.status(404).json({ ok: false, error: 'Email del cliente no encontrado' })
     }
+
+    // No se repite el aviso del mismo hueco y hay tope diario por cita.
+    const hueco = `${appt.appointment_date}|${appt.appointment_time}|${appt.stylist_id}`
+    const envio = await reservarMovida(supabase, { appointmentId, userId: appt.user_id, hueco })
+    if (envio.limite) return res.status(429).json({ ok: false, error: 'Demasiados avisos hoy para esta cita' })
+    if (envio.skipped) return res.status(200).json({ ok: true, skipped: envio.skipped })
 
     const { data: profile } = await supabase
       .from('profiles')
@@ -95,28 +102,19 @@ export default async function handler(req, res) {
     const fecha = fechaLegible(appt.appointment_date)
     const hora = String(appt.appointment_time).slice(0, 5)
 
-    const html = `
-      <div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:0 auto;color:#1a1a1a">
-        <h1 style="font-size:22px;margin:0 0 4px">📅 Tu cita ha cambiado</h1>
-        <p style="font-size:14px;color:#555;margin:0 0 20px">Hola ${nombre}, hemos movido tu cita. Estos son los nuevos datos:</p>
-        <table style="width:100%;border-collapse:collapse;font-size:15px">
-          <tr><td style="padding:8px 0;color:#888">Servicio</td><td style="padding:8px 0;text-align:right;font-weight:600">${servicio}</td></tr>
-          <tr><td style="padding:8px 0;color:#888">Profesional</td><td style="padding:8px 0;text-align:right;font-weight:600">${profesional}</td></tr>
-          <tr><td style="padding:8px 0;color:#888">Nueva fecha</td><td style="padding:8px 0;text-align:right;font-weight:600">${fecha}</td></tr>
-          <tr><td style="padding:8px 0;color:#888">Nueva hora</td><td style="padding:8px 0;text-align:right;font-weight:600">${hora}h</td></tr>
-        </table>
-        <p style="font-size:13px;color:#999;margin-top:24px;line-height:1.6">
-          Si el nuevo horario no te viene bien, contáctanos o cancela desde la app.<br/>
-          <strong style="color:#1a1a1a">${salonName}</strong>${direccion ? `<br/>${direccion}` : ''}
-        </p>
-      </div>`
+    const html = plantillaMovida({ nombre, servicio, profesional, fecha, hora, salonName, direccion })
 
-    await transporter.sendMail({
-      from: `${salonName} <${process.env.GMAIL_USER}>`,
-      to: email,
-      subject: `Tu cita ha cambiado — ${fecha} a las ${hora}h`,
-      html,
-    })
+    try {
+      await transporter.sendMail({
+        from: `${salonName} <${process.env.GMAIL_USER}>`,
+        to: email,
+        subject: `Tu cita ha cambiado — ${fecha} a las ${hora}h`,
+        html,
+      })
+    } catch (e) {
+      await liberarEnvio(supabase, envio.id)
+      throw e
+    }
 
     return res.status(200).json({ ok: true })
   } catch (e) {

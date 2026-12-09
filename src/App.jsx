@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from './supabase'
 import { toK, aM, gS } from './timeUtils.js'
 import { getSlotsForDay } from './availability.js'
+import { filasCSV } from './csv.js'
 
 // ═══ CSS ══════════════════════════════════════════════════════════════════════
 const CSS = `
@@ -384,8 +385,7 @@ function CFJuventudTab({user,profile,isA,cfService,cfTeams,onRes,status='loading
 // ═══ CF JUVENTUD — PANEL ADMIN (también en clocks-admin) ═══
 const exportCSVLocal=(rows,filename)=>{
   if(rows.length===0)return
-  const header=Object.keys(rows[0]).join(';')
-  const csv=header+'\n'+rows.map(r=>Object.values(r).join(';')).join('\n')
+  const csv=filasCSV(rows)
   const blob=new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8;'})
   const url=URL.createObjectURL(blob)
   const a=document.createElement('a');a.href=url;a.download=filename+'.csv';a.click()

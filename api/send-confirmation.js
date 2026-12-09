@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import nodemailer from 'nodemailer'
+import { plantillaConfirmacion, reservarConfirmacion, liberarEnvio } from './_correo.js'
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -69,6 +70,12 @@ export default async function handler(req, res) {
       return res.status(404).json({ ok: false, error: 'Email del cliente no encontrado' })
     }
 
+    // Una confirmación por cita y tope diario por cliente: sin esto, repetir el
+    // POST (o crear y cancelar citas en bucle) agota la cuota de Gmail.
+    const envio = await reservarConfirmacion(supabase, { appointmentId, userId: appt.user_id })
+    if (envio.limite) return res.status(429).json({ ok: false, error: 'Demasiados correos hoy' })
+    if (envio.skipped) return res.status(200).json({ ok: true, skipped: envio.skipped })
+
     const { data: profile } = await supabase
       .from('profiles')
       .select('full_name')
@@ -88,27 +95,19 @@ export default async function handler(req, res) {
     const fecha = fechaLegible(appt.appointment_date)
     const hora = String(appt.appointment_time).slice(0, 5)
 
-    const html = `
-      <div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:0 auto;color:#1a1a1a">
-        <h1 style="font-size:22px;margin:0 0 4px">¡Reserva confirmada!</h1>
-        <p style="font-size:14px;color:#555;margin:0 0 20px">Hola ${nombre}, tu cita está confirmada.</p>
-        <table style="width:100%;border-collapse:collapse;font-size:15px">
-          <tr><td style="padding:8px 0;color:#888">Servicio</td><td style="padding:8px 0;text-align:right;font-weight:600">${servicio}</td></tr>
-          <tr><td style="padding:8px 0;color:#888">Profesional</td><td style="padding:8px 0;text-align:right;font-weight:600">${profesional}</td></tr>
-          <tr><td style="padding:8px 0;color:#888">Fecha</td><td style="padding:8px 0;text-align:right;font-weight:600">${fecha}</td></tr>
-          <tr><td style="padding:8px 0;color:#888">Hora</td><td style="padding:8px 0;text-align:right;font-weight:600">${hora}h</td></tr>
-        </table>
-        <p style="font-size:13px;color:#999;margin-top:24px;line-height:1.6">
-          <strong style="color:#1a1a1a">${salonName}</strong>${direccion ? `<br/>${direccion}` : ''}
-        </p>
-      </div>`
+    const html = plantillaConfirmacion({ nombre, servicio, profesional, fecha, hora, salonName, direccion })
 
-    await transporter.sendMail({
-      from: `${salonName} <${process.env.GMAIL_USER}>`,
-      to: email,
-      subject: `Reserva confirmada — ${fecha}`,
-      html,
-    })
+    try {
+      await transporter.sendMail({
+        from: `${salonName} <${process.env.GMAIL_USER}>`,
+        to: email,
+        subject: `Reserva confirmada — ${fecha}`,
+        html,
+      })
+    } catch (e) {
+      await liberarEnvio(supabase, envio.id)
+      throw e
+    }
 
     return res.status(200).json({ ok: true })
   } catch (e) {
